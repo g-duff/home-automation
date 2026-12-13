@@ -1,0 +1,98 @@
+# Matter controller (matterjs-server). Pairs devices and sends them commands.
+# Your own code talks to it over a WebSocket on port 5580.
+#
+# Why the pod looks like this:
+# - hostNetwork: Matter uses link-local multicast, which only works on the real LAN.
+#   The OTBR pod on the same host provides the route into the Thread network.
+# - Unprivileged and read-only by default. Bluetooth pairing needs more, so that
+#   lives in pairing/ and is applied only on pairing day.
+# - LISTEN_ADDRESS=127.0.0.1: port 5580 has no authentication, so only the Pi
+#   itself can reach it. Use an SSH tunnel from the Lenovo:
+#     ssh -L 5580:127.0.0.1:5580 <pi>      then open http://localhost:5580
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: matter-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 500Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: matter-server
+  labels:
+    app.kubernetes.io/name: matter-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: matter-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: matter-server
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      initContainers:
+        # The server runs as UID 1000, but pairing mode runs as root and leaves
+        # root-owned files behind. This hands /data back to 1000 on every start,
+        # so switching between the two modes needs no manual chown.
+        - name: fix-data-owner
+          image: docker.io/library/busybox:1.37.0
+          securityContext:
+            runAsUser: 0
+          command: ["chown", "-R", "1000:1000", "/data"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: matter-server
+          # Pinned to the latest stable release at the time of writing.
+          image: ghcr.io/matter-js/matterjs-server:1.6.1
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: STORAGE_PATH
+              value: /data
+            - name: LISTEN_ADDRESS
+              value: "127.0.0.1"
+            # Same LAN interface as the border router (value shared via otbr-config).
+            - name: PRIMARY_INTERFACE
+              valueFrom:
+                configMapKeyRef:
+                  name: otbr-config
+                  key: INFRA_IF
+            # Node's heap cap, about 75% of the memory limit below.
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=384"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: matter-data
+        - name: tmp
+          emptyDir: {}

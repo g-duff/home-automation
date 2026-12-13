@@ -1,0 +1,38 @@
+# Pairing-day variant of the Matter server: runs as root with raw Bluetooth (HCI)
+# access, so it can commission a bulb over Bluetooth without installing BlueZ.
+# Everything else is the base in the repo root.
+#
+#   Pair:    kubectl apply -k pairing/
+#   Revert:  kubectl apply -k .
+#
+# Reverting is safe: the init container hands /data back to UID 1000 on start.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ..
+
+patches:
+  - target:
+      kind: Deployment
+      name: matter-server
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/securityContext
+        value:
+          runAsUser: 0
+          runAsGroup: 0
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            add: ["NET_ADMIN", "NET_RAW"]
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: NOBLE_BINDINGS
+          value: hci
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BLUETOOTH_ADAPTER
+          value: "0"

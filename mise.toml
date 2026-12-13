@@ -1,0 +1,3 @@
+[tools]
+k9s = "latest"
+kubectl = "1.36"

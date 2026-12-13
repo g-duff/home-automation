@@ -1,0 +1,110 @@
+# OpenThread Border Router (OTBR): joins the Thread network to the LAN.
+# The Thread radio is the ESP32-H2 flashed with the RCP firmware (see radio/).
+#
+# Why the pod looks unusual:
+# - hostNetwork: it must see the real LAN interface and create wpan0 on the host.
+# - privileged: it creates network interfaces and edits the host firewall, and
+#   it opens the radio's device node. The cgroup device rules in a normal pod
+#   would block that node.
+# - The radio is mounted by its stable by-id name, not ttyACM0 (the number can change).
+#
+# Before the first deploy, on the Pi:
+#   ls -l /dev/net/tun        must exist (otherwise: sudo modprobe tun)
+#   ip -br link               confirm the LAN interface name (INFRA_IF in kustomization.yaml)
+#
+# Single-node assumption: the pod has to run on the node the radio is plugged into.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: otbr-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otbr
+  labels:
+    app.kubernetes.io/name: otbr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # one radio, one network namespace: never run two at once
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otbr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otbr
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      initContainers:
+        # Host kernel settings OTBR needs. With hostNetwork these apply to the
+        # Pi itself. They reset on reboot and are reapplied every time the pod starts.
+        # Same values as OpenThread's setup-host script.
+        - name: host-sysctls
+          image: docker.io/library/busybox:1.37.0
+          securityContext:
+            privileged: true
+          env:
+            - name: INFRA_IF
+              valueFrom:
+                configMapKeyRef:
+                  name: otbr-config
+                  key: INFRA_IF
+          command: ["sh", "-ec"]
+          args:
+            - |
+              sysctl -w net.ipv6.conf.all.forwarding=1
+              sysctl -w net.ipv4.ip_forward=1
+              sysctl -w "net.ipv6.conf.${INFRA_IF}.accept_ra=2"
+              sysctl -w "net.ipv6.conf.${INFRA_IF}.accept_ra_rt_info_max_plen=64"
+      containers:
+        - name: otbr
+          # The tag is set in kustomization.yaml. Pin it to a digest once it works.
+          image: docker.io/openthread/border-router
+          securityContext:
+            privileged: true
+          env:
+            # Matches the USB Serial/JTAG RCP firmware. The device is mounted below.
+            - name: OT_RCP_DEVICE
+              value: "spinel+hdlc+uart:///dev/radio"
+            - name: OT_INFRA_IF
+              valueFrom:
+                configMapKeyRef:
+                  name: otbr-config
+                  key: INFRA_IF
+            - name: OT_THREAD_IF
+              value: "wpan0"
+            - name: OT_LOG_LEVEL
+              value: "7" # verbose for the first run. Lower it once it is stable.
+            # The web GUI (127.0.0.1:8080) and REST API (127.0.0.1:8081) listen on
+            # localhost by default, so nothing is exposed to the LAN.
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: radio
+              mountPath: /dev/radio
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: otbr-data
+        - name: radio
+          # By-id name from radio/README.md. A replacement board has a different ID.
+          # No "type" on purpose: the path is a symlink, and the pod fails to start
+          # with a mount error if the board is unplugged, which is what we want.
+          hostPath:
+            path: "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_80:F1:B2:02:BE:89-if00"

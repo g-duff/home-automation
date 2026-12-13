@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: home-automation
+
+resources:
+  - namespace.yaml
+  - otbr.yaml
+  # - matter-server.yaml   # added when step 3 starts
+
+configMapGenerator:
+  - name: otbr-config
+    literals:
+      # The Pi's LAN interface. Check with: ip -br link
+      - INFRA_IF=eth0
+
+images:
+  - name: docker.io/openthread/border-router
+    # First run: latest. Once the pod works, pin it to the digest that worked:
+    #   digest: sha256:...
+    # (find it with: sudo k3s crictl images --digests | grep border-router)
+    newTag: latest

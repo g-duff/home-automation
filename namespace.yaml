@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: home-automation
+  labels:
+    # The OTBR pod is privileged and uses the host network. This label states
+    # that on purpose. k3s does not enforce it by default.
+    pod-security.kubernetes.io/enforce: privileged

@@ -7,6 +7,8 @@ resources:
   - namespace.yaml
   - otbr.yaml
   - matter-server.yaml
+  - home-assistant.yaml
+  - home-assistant-route.yaml
 
 configMapGenerator:
   - name: otbr-config
@@ -20,4 +22,8 @@ images:
     # Once the pod works, pin it to the digest that worked:
     #   digest: sha256:...
     # (find it with: sudo k3s crictl images --digests | grep border-router)
-    newTag: df18297b4ebf1
+    # digest: sha256:df18297b4ebf179ead1347290c8bb1f200d40df78c81b504b0ec883b0784d15a
+    # newTag: latest
+    digest: sha256:df18297b4ebf179ead1347290c8bb1f200d40df78c81b504b0ec883b0784d15a
+  - name: ghcr.io/home-assistant/home-assistant
+    newTag: "2026.12.1"

@@ -20,4 +20,4 @@ images:
     # Once the pod works, pin it to the digest that worked:
     #   digest: sha256:...
     # (find it with: sudo k3s crictl images --digests | grep border-router)
-    newTag: latest
+    newTag: df18297b4ebf1

@@ -1,0 +1,5 @@
+# Applied on top of the ot_rcp example's own defaults (see flash.sh).
+# The example talks to the host over UART by default. The ESP32-H2-Zero is
+# connected by its USB Serial/JTAG port, so use the USB transport instead.
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+CONFIG_OPENTHREAD_RCP_USB_SERIAL_JTAG=y
